@@ -1,25 +1,30 @@
 import crypto from "node:crypto";
-import { buildSearchIndex } from "@/content";
+import { buildSearchIndex, type SearchChunk } from "@/content";
 
 /** Tool implementations available to the AI assistant. */
 
 const searchIndex = buildSearchIndex();
+
+/** Match "lab3", "Lab 3", "lab 3", "weblab" or part of a title against a chunk. */
+function matchesLab(c: SearchChunk, labQuery: string): boolean {
+  const key = labQuery.toLowerCase().trim();
+  if (!key) return true;
+  const compactKey = key.replace(/\s+/g, "");
+  const compactLab = c.lab.toLowerCase().replace(/\s+/g, "");
+  return c.labSlug.includes(compactKey) || compactLab.includes(compactKey);
+}
 
 export function searchLabContent(args: { query?: string; lab?: string }) {
   const query = String(args.query ?? "").toLowerCase();
   if (!query) return { error: "query is required" };
   const terms = query.split(/\s+/).filter(Boolean);
   let chunks = searchIndex;
-  if (args.lab) {
-    const labKey = String(args.lab).toLowerCase();
-    chunks = searchIndex.filter(
-      (c) => c.labSlug.includes(labKey) || c.lab.toLowerCase().includes(labKey)
-    );
-  }
+  if (args.lab) chunks = chunks.filter((c) => matchesLab(c, String(args.lab)));
   const scored = chunks
     .map((c) => {
       const text = (c.text + " " + c.sectionTitle + " " + c.lab).toLowerCase();
       let score = 0;
+      if (text.includes(query.trim())) score += 8;
       for (const t of terms) {
         if (text.includes(t)) score += t.length >= 4 ? 3 : 1;
         if (c.sectionTitle.toLowerCase().includes(t)) score += 4;
@@ -28,15 +33,65 @@ export function searchLabContent(args: { query?: string; lab?: string }) {
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 4);
+    .slice(0, 6);
+  if (scored.length === 0) {
+    return {
+      results: [],
+      hint: "No section matched. Try other keywords, or leave out the lab filter and search all guides.",
+    };
+  }
   return {
     results: scored.map(({ c }) => ({
       lab: c.lab,
       labUrl: `/labs/${c.labSlug}#${c.sectionId}`,
       section: c.sectionTitle,
-      excerpt: c.text.slice(0, 900),
+      excerpt: c.text.slice(0, 1200),
     })),
     hint: "Cite the lab and section in your answer, and mention the labUrl so the student can read the full guide.",
+  };
+}
+
+/**
+ * Return the full text of one lab section, so answers can quote a whole task
+ * (config file, command sequence, quiz) instead of a short excerpt.
+ */
+export function getLabSection(args: { lab?: string; section?: string }) {
+  const labQuery = String(args.lab ?? "").toLowerCase().trim();
+  const sectionQuery = String(args.section ?? "").toLowerCase().trim();
+
+  let pool = searchIndex;
+  if (labQuery) {
+    pool = searchIndex.filter((c) => matchesLab(c, labQuery));
+  }
+  if (pool.length === 0) {
+    return { error: "No lab matched that name.", labs: [...new Set(searchIndex.map((c) => c.labSlug))] };
+  }
+
+  const scored = pool
+    .map((c) => {
+      let score = 0;
+      for (const t of sectionQuery.split(/\s+/).filter(Boolean)) {
+        if (c.sectionTitle.toLowerCase().includes(t)) score += 5;
+        if (c.sectionId.includes(t)) score += 3;
+      }
+      return { c, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const best = sectionQuery ? scored[0] : null;
+  if (!best || best.score === 0) {
+    return {
+      hint: "Say which section you need. Available sections for this lab:",
+      sections: [...new Set(pool.map((c) => c.sectionTitle))],
+    };
+  }
+
+  return {
+    lab: best.c.lab,
+    labUrl: `/labs/${best.c.labSlug}#${best.c.sectionId}`,
+    section: best.c.sectionTitle,
+    text: best.c.text.slice(0, 9000),
+    truncated: best.c.text.length > 9000,
   };
 }
 
@@ -162,7 +217,7 @@ export const toolDefinitions = [
     function: {
       name: "search_lab_content",
       description:
-        "Search the course lab guides (CSE-478 Computer Security labs 1-6 and CSE-446 Web Engineering lab 1). Use this whenever the student asks about lab tasks, commands, checkpoints, concepts or submission requirements, so your answer matches the actual course material.",
+        "Search the course lab guides (CSE-478 Computer Security labs 1-6 and CSE-446 Web Engineering lab 1). ALWAYS call this before answering a question about lab tasks, commands, checkpoints, concepts or submission requirements, so your answer matches the actual course material. Follow up with get_lab_section when you need the full text of a section.",
       parameters: {
         type: "object",
         properties: {
@@ -170,6 +225,28 @@ export const toolDefinitions = [
           lab: { type: "string", description: "Optional lab filter: 'lab1', 'lab2', 'lab3', 'lab4', 'lab5', 'lab6', 'weblab' or part of a lab title" },
         },
         required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function" as const,
+    function: {
+      name: "get_lab_section",
+      description:
+        "Return the complete text of one lab section (a whole task, config file or quiz). Use after search_lab_content when the student needs full steps, or when they name a task like 'Task 3 of Lab 5'.",
+      parameters: {
+        type: "object",
+        properties: {
+          lab: {
+            type: "string",
+            description: "Lab identifier, e.g. 'lab1', 'lab5', 'weblab', or part of the lab title",
+          },
+          section: {
+            type: "string",
+            description: "Section title or keyword, e.g. 'Task 3', 'certificate authority', 'submission'",
+          },
+        },
+        required: ["lab"],
       },
     },
   },
@@ -228,6 +305,8 @@ export function executeTool(name: string, args: Record<string, unknown>) {
   switch (name) {
     case "search_lab_content":
       return searchLabContent(args as never);
+    case "get_lab_section":
+      return getLabSection(args as never);
     case "caesar_tool":
       return caesarTool(args as never);
     case "hash_tool":

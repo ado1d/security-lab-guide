@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Markdown } from "./Markdown";
 
 const LS_KEY = "assistant-openai-key";
 const LS_MODEL = "assistant-model";
@@ -16,7 +17,12 @@ interface Msg {
   role: "user" | "assistant";
   content: string;
   toolCalls?: ToolCall[];
+  api?: string;
+  model?: string;
 }
+
+const DEFAULT_MODEL = "gpt-6-luna";
+const DEFAULT_BASE = "https://api.openai.com/v1";
 
 const SUGGESTIONS = [
   "What is the difference between ECB and CBC mode?",
@@ -26,24 +32,35 @@ const SUGGESTIONS = [
   "What do I submit for Lab 4?",
 ];
 
+/** Keys often arrive with newlines or quotes when pasted - strip them. */
+const cleanKey = (k: string) => k.replace(/^[\s"'`]+|[\s"'`]+$/g, "").replace(/\s+/g, "");
+
+function pretty(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
 export function AssistantChat() {
   const [apiKey, setApiKey] = useState("");
-  const [model, setModel] = useState("gpt-6-luna");
-  const [baseUrl, setBaseUrl] = useState("https://api.openai.com/v1");
+  const [model, setModel] = useState(DEFAULT_MODEL);
+  const [baseUrl, setBaseUrl] = useState(DEFAULT_BASE);
   const [showSettings, setShowSettings] = useState(true);
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState("");
   const chatRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const k = localStorage.getItem(LS_KEY) ?? "";
-    const m = localStorage.getItem(LS_MODEL) ?? "gpt-6-luna";
-    const b = localStorage.getItem(LS_BASE) ?? "https://api.openai.com/v1";
     setApiKey(k);
-    setModel(m);
-    setBaseUrl(b);
+    setModel(localStorage.getItem(LS_MODEL) ?? DEFAULT_MODEL);
+    setBaseUrl(localStorage.getItem(LS_BASE) ?? DEFAULT_BASE);
     if (k) setShowSettings(false);
   }, []);
 
@@ -52,24 +69,60 @@ export function AssistantChat() {
   }, [messages, busy]);
 
   const saveKey = () => {
-    if (apiKey.trim()) {
-      localStorage.setItem(LS_KEY, apiKey.trim());
-      localStorage.setItem(LS_MODEL, model.trim() || "gpt-6-luna");
-      localStorage.setItem(LS_BASE, baseUrl.trim() || "https://api.openai.com/v1");
-      setShowSettings(false);
+    const clean = cleanKey(apiKey);
+    if (!clean) return;
+    localStorage.setItem(LS_KEY, clean);
+    localStorage.setItem(LS_MODEL, model.trim() || DEFAULT_MODEL);
+    localStorage.setItem(LS_BASE, baseUrl.trim() || DEFAULT_BASE);
+    setApiKey(clean);
+    setShowSettings(false);
+    setTestResult("");
+    setError("");
+  };
+
+  const testKey = async () => {
+    const clean = cleanKey(apiKey);
+    if (!clean) {
+      setTestResult("Paste a key first.");
+      return;
+    }
+    setTesting(true);
+    setTestResult("");
+    try {
+      const res = await fetch("/api/assistant/test", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": clean,
+          "x-model": model.trim() || DEFAULT_MODEL,
+          "x-base-url": baseUrl.trim() || DEFAULT_BASE,
+        },
+      });
+      const data = await res.json();
+      setTestResult(data.message ?? "No answer from the test endpoint.");
+    } catch (e) {
+      setTestResult(e instanceof Error ? e.message : "Network error.");
+    } finally {
+      setTesting(false);
     }
   };
 
   const send = async (text?: string) => {
     const question = (text ?? input).trim();
     if (!question || busy) return;
-    if (!apiKey.trim()) {
+    const clean = cleanKey(apiKey);
+    if (!clean) {
       setShowSettings(true);
       setError("Paste your API key first — it stays in your browser only.");
       return;
     }
+    if (!/^https?:\/\//i.test(baseUrl.trim())) {
+      setError("The Base URL must start with http:// or https://.");
+      return;
+    }
     setInput("");
     setError("");
+    setTestResult("");
     const nextMessages: Msg[] = [...messages, { role: "user", content: question }];
     setMessages(nextMessages);
     setBusy(true);
@@ -78,11 +131,13 @@ export function AssistantChat() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-api-key": apiKey.trim(),
-          "x-model": model.trim() || "gpt-6-luna",
-          "x-base-url": baseUrl.trim() || "https://api.openai.com/v1",
+          "x-api-key": clean,
+          "x-model": model.trim() || DEFAULT_MODEL,
+          "x-base-url": baseUrl.trim() || DEFAULT_BASE,
         },
-        body: JSON.stringify({ messages: nextMessages.map((m) => ({ role: m.role, content: m.content })) }),
+        body: JSON.stringify({
+          messages: nextMessages.map((m) => ({ role: m.role, content: m.content })),
+        }),
       });
       const data = await res.json();
       if (!res.ok || data.error) {
@@ -90,7 +145,13 @@ export function AssistantChat() {
       } else {
         setMessages([
           ...nextMessages,
-          { role: "assistant", content: data.content, toolCalls: data.toolCalls ?? [] },
+          {
+            role: "assistant",
+            content: data.content,
+            toolCalls: data.toolCalls ?? [],
+            api: data.api,
+            model: data.model,
+          },
         ]);
       }
     } catch (e) {
@@ -105,8 +166,9 @@ export function AssistantChat() {
       <div>
         <h1 style={{ fontSize: 26, margin: "8px 0 4px" }}>AI Study Assistant</h1>
         <p style={{ color: "var(--muted)", margin: 0 }}>
-          Powered by <span className="inline-code">{model || "gpt-6-luna"}</span>. It can search
-          all seven lab guides, break Caesar ciphers, compute hashes and look up commands.
+          Powered by <span className="inline-code">{model || DEFAULT_MODEL}</span>. It can search
+          the lab guides, read a whole section, break Caesar ciphers, compute hashes and look up
+          commands.
         </p>
       </div>
 
@@ -116,15 +178,20 @@ export function AssistantChat() {
           <span className={`status-dot${apiKey ? " ok" : ""}`}>
             <span className="dot" /> {apiKey ? "Key saved" : "No key"}
           </span>
-          <button className="btn" style={{ padding: "6px 14px", fontSize: 13 }} onClick={() => setShowSettings((s) => !s)}>
+          <button
+            className="btn"
+            style={{ padding: "6px 14px", fontSize: 13 }}
+            onClick={() => setShowSettings((s) => !s)}
+          >
             {showSettings ? "Hide" : "Change"}
           </button>
         </div>
         {showSettings && (
           <>
             <p className="sub">
-              Paste your OpenAI-compatible API key. It is stored only in your browser
-              (localStorage) and sent only to the endpoint below when you send a message.
+              Paste your OpenAI API key. It is stored only in this browser (localStorage) and is
+              sent only to the endpoint below when you send a message or press Test key. Never
+              share a key in chat or commit it to Git.
             </p>
             <div className="row">
               <input
@@ -132,19 +199,21 @@ export function AssistantChat() {
                 placeholder="sk-... (paste your API key)"
                 value={apiKey}
                 onChange={(e) => setApiKey(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
               />
             </div>
             <div className="row">
               <input
                 type="text"
-                placeholder="Model (default: gpt-6-luna)"
+                placeholder={`Model (default: ${DEFAULT_MODEL})`}
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
                 style={{ maxWidth: 280 }}
               />
               <input
                 type="text"
-                placeholder="Base URL (default: https://api.openai.com/v1)"
+                placeholder={`Base URL (default: ${DEFAULT_BASE})`}
                 value={baseUrl}
                 onChange={(e) => setBaseUrl(e.target.value)}
               />
@@ -153,17 +222,32 @@ export function AssistantChat() {
               <button className="btn primary" onClick={saveKey}>
                 Save key
               </button>
+              <button className="btn" onClick={testKey} disabled={testing}>
+                {testing ? "Testing…" : "Test key"}
+              </button>
               <button
                 className="btn"
                 onClick={() => {
                   localStorage.removeItem(LS_KEY);
                   setApiKey("");
+                  setTestResult("");
                   setShowSettings(true);
                 }}
               >
                 Remove key
               </button>
             </div>
+            {testResult && (
+              <p
+                style={{
+                  color: testResult.startsWith("Key works") ? "var(--green)" : "var(--amber)",
+                  fontSize: 13.5,
+                  margin: "4px 0 0",
+                }}
+              >
+                {testResult}
+              </p>
+            )}
           </>
         )}
       </div>
@@ -185,18 +269,21 @@ export function AssistantChat() {
           <div className={`msg ${m.role === "user" ? "user" : "bot"}`} key={i}>
             <div className="avatar">{m.role === "user" ? "🧑‍🎓" : "⛨"}</div>
             <div className="bubble">
-              <div className="who">{m.role === "user" ? "You" : "Assistant"}</div>
-              <div className="body">{m.content}</div>
+              <div className="who">
+                {m.role === "user" ? "You" : "Assistant"}
+                {m.model ? ` · ${m.model}${m.api ? ` · ${m.api} API` : ""}` : ""}
+              </div>
+              <div className={`body${m.role === "assistant" ? " md-host" : ""}`}>
+                {m.role === "assistant" ? <Markdown text={m.content} /> : m.content}
+              </div>
               {m.toolCalls?.map((tc, j) => (
                 <details className="tool-call" key={j}>
-                  <summary>
-                    🔧 tool: {tc.name}
-                  </summary>
+                  <summary>🔧 tool: {tc.name}</summary>
                   <div style={{ marginTop: 6 }}>
                     <div style={{ color: "var(--muted)" }}>arguments:</div>
-                    <div>{tc.args}</div>
+                    <pre className="tool-pre">{pretty(tc.args)}</pre>
                     <div style={{ color: "var(--muted)", marginTop: 6 }}>result:</div>
-                    <div>{tc.result}</div>
+                    <pre className="tool-pre">{pretty(tc.result)}</pre>
                   </div>
                 </details>
               ))}
@@ -235,9 +322,8 @@ export function AssistantChat() {
         </button>
       </div>
       <p style={{ color: "var(--dim)", fontSize: 12.5, marginTop: 8 }}>
-        The assistant can call tools: it searches the lab content index, runs Caesar cipher
-        attacks, computes hashes/HMACs and looks up command manuals. Tool calls are shown
-        under each answer — open one to see exactly what it did.
+        Tool calls are shown under each answer — open one to see exactly what the assistant did.
+        Answers are grounded in the actual lab guides, not made up.
       </p>
     </div>
   );

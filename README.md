@@ -73,19 +73,44 @@ Every future `git push` to `main` will automatically redeploy the site.
 ## Using the AI assistant
 
 1. Open the **AI Assistant** page.
-2. Paste an OpenAI-compatible API key. The default model is `gpt-6-luna` and the default
+2. Paste your OpenAI API key. The default model is `gpt-6-luna` and the default
    endpoint is `https://api.openai.com/v1` — both are editable in the settings panel if
    you use a different provider or proxy.
-3. Ask anything about the labs. The assistant will call its tools when they help:
+3. Press **Test key** to confirm the key and model work before chatting. The button lists
+   the models your account can see, so a wrong model name is caught immediately.
+4. Ask anything about the labs. The assistant calls its tools when they help:
    - `search_lab_content` — searches all seven lab guides so answers match the course
+   - `get_lab_section` — returns the full text of one lab section (task, config file, quiz)
    - `caesar_tool` — encrypts, decrypts or brute-forces Caesar ciphers
    - `hash_tool` — computes MD5/SHA-1/SHA-256/SHA-512 digests and HMACs
    - `linux_command_help` — mini man pages for the commands used in the labs
 
    Tool calls appear under each answer — open one to see exactly what the assistant did.
 
+### How the model call works
+
+`gpt-6-luna` (and other GPT-6 models) support function calling through the **Responses
+API**. The route `/api/assistant/chat` therefore:
+
+1. Sends `POST {baseUrl}/responses` with `instructions`, the chat history as `input`, the
+   tool definitions and `store: false` (nothing is stored on OpenAI's side).
+2. Reads `function_call` items from the response, runs the local tool, and appends a
+   `function_call` + `function_call_output` pair to the input for the next round.
+3. Repeats up to 8 rounds, then returns the final answer and the tool-call log.
+4. Falls back to `/chat/completions` (with `reasoning_effort: "none"` on GPT-6 models)
+   when the Base URL is not `api.openai.com` — useful for proxies and other
+   OpenAI-compatible providers. Force either path with the `x-api-style: responses|chat`
+  header if needed.
+
 The key never touches our storage: it lives in your browser and is forwarded only when
-you send a message.
+you send a message or press Test key.
+
+### Key safety
+
+- Never paste a key into chat, a commit, a screenshot or a shared document. If a key was
+  exposed anywhere, **revoke it** at platform.openai.com/api-keys and create a new one.
+- Set a spending limit on the key so a leaked key cannot run up a bill.
+- Keys are sent only to the Base URL shown in the settings panel.
 
 ## Project structure
 
@@ -96,9 +121,10 @@ src/
     labs/[slug]/page.tsx        # lab guide pages (statically generated)
     assistant/page.tsx          # AI assistant chat UI
     api/hash/route.ts           # MD5 / HMAC endpoint (node:crypto)
-    api/assistant/chat/route.ts # OpenAI-compatible proxy with tool-calling loop
-    api/assistant/tools.ts      # the four assistant tools
-  components/                   # UI: playgrounds, quiz, terminal, chat, blocks
+    api/assistant/chat/route.ts # Responses API + tool-calling loop (chat completions fallback)
+    api/assistant/test/route.ts # "does this key work?" check
+    api/assistant/tools.ts      # the five assistant tools
+  components/                   # UI: playgrounds, quiz, terminal, chat, markdown, blocks
   content/                      # all lab content as structured TypeScript
 ```
 
