@@ -87,6 +87,11 @@ Every future `git push` to `main` will automatically redeploy the site.
 
    Tool calls appear under each answer — open one to see exactly what the assistant did.
 
+5. **Select any text in the guide** — a small **⛨ Ask AI** button pops up next to the
+   selection. Click it and the selected text is sent straight to the assistant (it
+   navigates to the assistant page and asks for a step-by-step explanation of that
+   passage). Selecting text inside input boxes never triggers the popup.
+
 ### How the model call works
 
 `gpt-6-luna` (and other GPT-6 models) support function calling through the **Responses
@@ -101,6 +106,12 @@ API**. The route `/api/assistant/chat` therefore:
    when the Base URL is not `api.openai.com` — useful for proxies and other
    OpenAI-compatible providers. Force either path with the `x-api-style: responses|chat`
   header if needed.
+
+Note the two tool definition shapes: the Responses API wants **flat** tools
+(`{ type, name, description, parameters }`) while Chat Completions wants them **nested**
+(`{ type, function: { name, description, parameters } }`). `tools.ts` exports both
+(`responsesTools`, `chatTools`) from one spec list — mixing them up is what produced the
+`Missing required parameter: 'tools[0].name'` error.
 
 The key never touches our storage: it lives in your browser and is forwarded only when
 you send a message or press Test key.

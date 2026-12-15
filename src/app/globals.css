@@ -387,6 +387,20 @@ table.tbl td:first-child { font-family: var(--mono); font-size: 13px; color: #a5
 }
 .chat-input-row textarea:focus { outline: none; border-color: var(--accent); }
 
+/* floating "Ask AI" popup shown when the user selects text */
+.ask-ai-pop {
+  position: fixed; transform: translate(-50%, -50%); z-index: 900;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--accent); border-radius: 999px;
+  padding: 6px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+  box-shadow: 0 6px 24px rgba(0,0,0,.45);
+  transition: background .15s ease, transform .15s ease;
+  user-select: none;
+}
+.ask-ai-pop:hover { background: rgba(56,189,248,.14); transform: translate(-50%, -50%) scale(1.05); }
+.ask-ai-pop:active { transform: translate(-50%, -50%) scale(.97); }
+
 .key-panel { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
 .key-panel h3 { margin: 0 0 4px; font-size: 15px; }
 .key-panel .sub { color: var(--dim); font-size: 13px; margin: 0 0 12px; }
