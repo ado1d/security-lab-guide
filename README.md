@@ -16,6 +16,8 @@ standard order, with:
   breaks Caesar ciphers, computes hashes/HMACs and looks up command manuals. Bring your
   own API key — it is stored only in your browser's localStorage and sent only to the
   endpoint you configure (default model: `gpt-6-luna`).
+- **Select-to-ask**: highlight any text in the guides and click the floating **⛨ Ask AI**
+  button to get a step-by-step explanation from the assistant.
 
 ## Lab order
 
