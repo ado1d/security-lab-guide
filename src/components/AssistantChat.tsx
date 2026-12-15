@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Markdown } from "./Markdown";
+import { ASK_AI_EVENT, ASK_AI_STORAGE_KEY } from "./SelectionAskAi";
 
 const LS_KEY = "assistant-openai-key";
 const LS_MODEL = "assistant-model";
@@ -55,6 +56,8 @@ export function AssistantChat() {
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState("");
   const chatRef = useRef<HTMLDivElement>(null);
+  // Latest send() for stable event handlers (selection popup / pending question).
+  const sendRef = useRef<(text?: string) => void>(() => {});
 
   useEffect(() => {
     const k = localStorage.getItem(LS_KEY) ?? "";
@@ -67,6 +70,40 @@ export function AssistantChat() {
   useEffect(() => {
     if (chatRef.current) chatRef.current.scrollTop = chatRef.current.scrollHeight;
   }, [messages, busy]);
+
+  /** Handle a question coming from the "Ask AI" text-selection popup. */
+  const handleAskAi = (question: string) => {
+    if (!question.trim()) return;
+    const savedKey = localStorage.getItem(LS_KEY) ?? "";
+    if (savedKey) {
+      sendRef.current(question);
+    } else {
+      setInput(question);
+      setShowSettings(true);
+      setError("Paste your API key first — your question is kept in the box below.");
+    }
+  };
+
+  useEffect(() => {
+    const onAskAi = (e: Event) => handleAskAi((e as CustomEvent<string>).detail);
+    window.addEventListener(ASK_AI_EVENT, onAskAi);
+
+    // Question handed over from another page (the popup navigated to /assistant).
+    try {
+      const raw = sessionStorage.getItem(ASK_AI_STORAGE_KEY);
+      if (raw) {
+        sessionStorage.removeItem(ASK_AI_STORAGE_KEY);
+        const parsed = JSON.parse(raw) as { question?: string };
+        if (typeof parsed?.question === "string") {
+          // Give the key-loading effect above one render to commit first.
+          setTimeout(() => handleAskAi(parsed.question as string), 120);
+        }
+      }
+    } catch {}
+
+    return () => window.removeEventListener(ASK_AI_EVENT, onAskAi);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const saveKey = () => {
     const clean = cleanKey(apiKey);
@@ -112,8 +149,9 @@ export function AssistantChat() {
     if (!question || busy) return;
     const clean = cleanKey(apiKey);
     if (!clean) {
+      setInput(question);
       setShowSettings(true);
-      setError("Paste your API key first — it stays in your browser only.");
+      setError("Paste your API key first — it stays in your browser only. Your question is kept in the box below.");
       return;
     }
     if (!/^https?:\/\//i.test(baseUrl.trim())) {
@@ -160,6 +198,8 @@ export function AssistantChat() {
       setBusy(false);
     }
   };
+
+  sendRef.current = send;
 
   return (
     <div className="assistant-layout">
