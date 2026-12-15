@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     "Interactive beginner-friendly guide for the Computer Security and Web Engineering labs: Linux, crypto attacks, OpenSSL, Apache, TLS and authentication — with a built-in AI assistant.",
 };
 
-export default function RootLayout({ children }: { children }: React.ReactNode }) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
