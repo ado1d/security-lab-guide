@@ -211,95 +211,112 @@ export function linuxHelpTool(args: { command?: string }) {
   };
 }
 
-export const toolDefinitions = [
+/** One internal tool spec (single source of truth). */
+export interface ToolSpec {
+  name: string;
+  description: string;
+  parameters: Record<string, unknown>;
+}
+
+const TOOL_SPECS: ToolSpec[] = [
   {
-    type: "function" as const,
-    function: {
-      name: "search_lab_content",
-      description:
-        "Search the course lab guides (CSE-478 Computer Security labs 1-6 and CSE-446 Web Engineering lab 1). ALWAYS call this before answering a question about lab tasks, commands, checkpoints, concepts or submission requirements, so your answer matches the actual course material. Follow up with get_lab_section when you need the full text of a section.",
-      parameters: {
-        type: "object",
-        properties: {
-          query: { type: "string", description: "Search keywords, e.g. 'ECB CBC bmp header' or 'htpasswd mysql'" },
-          lab: { type: "string", description: "Optional lab filter: 'lab1', 'lab2', 'lab3', 'lab4', 'lab5', 'lab6', 'weblab' or part of a lab title" },
-        },
-        required: ["query"],
+    name: "search_lab_content",
+    description:
+      "Search the course lab guides (CSE-478 Computer Security labs 1-6 and CSE-446 Web Engineering lab 1). ALWAYS call this before answering a question about lab tasks, commands, checkpoints, concepts or submission requirements, so your answer matches the actual course material. Follow up with get_lab_section when you need the full text of a section.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Search keywords, e.g. 'ECB CBC bmp header' or 'htpasswd mysql'" },
+        lab: { type: "string", description: "Optional lab filter: 'lab1', 'lab2', 'lab3', 'lab4', 'lab5', 'lab6', 'weblab' or part of a lab title" },
       },
+      required: ["query"],
     },
   },
   {
-    type: "function" as const,
-    function: {
-      name: "get_lab_section",
-      description:
-        "Return the complete text of one lab section (a whole task, config file or quiz). Use after search_lab_content when the student needs full steps, or when they name a task like 'Task 3 of Lab 5'.",
-      parameters: {
-        type: "object",
-        properties: {
-          lab: {
-            type: "string",
-            description: "Lab identifier, e.g. 'lab1', 'lab5', 'weblab', or part of the lab title",
-          },
-          section: {
-            type: "string",
-            description: "Section title or keyword, e.g. 'Task 3', 'certificate authority', 'submission'",
-          },
+    name: "get_lab_section",
+    description:
+      "Return the complete text of one lab section (a whole task, config file or quiz). Use after search_lab_content when the student needs full steps, or when they name a task like 'Task 3 of Lab 5'.",
+    parameters: {
+      type: "object",
+      properties: {
+        lab: {
+          type: "string",
+          description: "Lab identifier, e.g. 'lab1', 'lab5', 'weblab', or part of the lab title",
         },
-        required: ["lab"],
+        section: {
+          type: "string",
+          description: "Section title or keyword, e.g. 'Task 3', 'certificate authority', 'submission'",
+        },
       },
+      required: ["lab"],
     },
   },
   {
-    type: "function" as const,
-    function: {
-      name: "caesar_tool",
-      description:
-        "Encrypt, decrypt or brute-force break a Caesar cipher. Use when the student brings a Caesar cipher or wants to see a demonstration.",
-      parameters: {
-        type: "object",
-        properties: {
-          action: { type: "string", enum: ["encrypt", "decrypt", "brute"], description: "What to do with the text" },
-          text: { type: "string", description: "The input text" },
-          shift: { type: "number", description: "Shift amount for encrypt/decrypt (0-25)" },
-        },
-        required: ["action", "text"],
+    name: "caesar_tool",
+    description:
+      "Encrypt, decrypt or brute-force break a Caesar cipher. Use when the student brings a Caesar cipher or wants to see a demonstration.",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["encrypt", "decrypt", "brute"], description: "What to do with the text" },
+        text: { type: "string", description: "The input text" },
+        shift: { type: "number", description: "Shift amount for encrypt/decrypt (0-25)" },
       },
+      required: ["action", "text"],
     },
   },
   {
-    type: "function" as const,
-    function: {
-      name: "hash_tool",
-      description:
-        "Compute a cryptographic hash digest (md5, sha1, sha256, sha512) or an HMAC when hmac_key is provided. Use to demonstrate hashing or verify a digest the student computed.",
-      parameters: {
-        type: "object",
-        properties: {
-          algorithm: { type: "string", description: "md5, sha1, sha256 or sha512" },
-          text: { type: "string", description: "Text to hash" },
-          hmac_key: { type: "string", description: "Optional secret key; if set, returns an HMAC" },
-        },
-        required: ["algorithm", "text"],
+    name: "hash_tool",
+    description:
+      "Compute a cryptographic hash digest (md5, sha1, sha256, sha512) or an HMAC when hmac_key is provided. Use to demonstrate hashing or verify a digest the student computed.",
+    parameters: {
+      type: "object",
+      properties: {
+        algorithm: { type: "string", description: "md5, sha1, sha256 or sha512" },
+        text: { type: "string", description: "Text to hash" },
+        hmac_key: { type: "string", description: "Optional secret key; if set, returns an HMAC" },
       },
+      required: ["algorithm", "text"],
     },
   },
   {
-    type: "function" as const,
-    function: {
-      name: "linux_command_help",
-      description:
-        "Get a short manual-page-style explanation of a Linux/Apache/OpenSSL command used in the labs.",
-      parameters: {
-        type: "object",
-        properties: {
-          command: { type: "string", description: "Command name, e.g. chmod, a2enmod, openssl" },
-        },
-        required: ["command"],
+    name: "linux_command_help",
+    description:
+      "Get a short manual-page-style explanation of a Linux/Apache/OpenSSL command used in the labs.",
+    parameters: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "Command name, e.g. chmod, a2enmod, openssl" },
       },
+      required: ["command"],
     },
   },
 ];
+
+/**
+ * Tools in the FLAT shape required by the Responses API:
+ *   { type: "function", name, description, parameters }
+ * (Not the nested { function: { name, ... } } shape of Chat Completions.)
+ */
+export const responsesTools = TOOL_SPECS.map((t) => ({
+  type: "function" as const,
+  name: t.name,
+  description: t.description,
+  parameters: t.parameters,
+}));
+
+/**
+ * Tools in the NESTED shape required by the Chat Completions API:
+ *   { type: "function", function: { name, description, parameters } }
+ */
+export const chatTools = TOOL_SPECS.map((t) => ({
+  type: "function" as const,
+  function: {
+    name: t.name,
+    description: t.description,
+    parameters: t.parameters,
+  },
+}));
 
 export function executeTool(name: string, args: Record<string, unknown>) {
   switch (name) {

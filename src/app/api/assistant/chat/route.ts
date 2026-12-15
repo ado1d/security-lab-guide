@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { toolDefinitions, executeTool } from "../tools";
+import { responsesTools, chatTools, executeTool } from "../tools";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -80,7 +80,7 @@ function toResponsesInput(messages: IncomingMessage[]): ResponseInputItem[] {
 /** Extract assistant text and tool calls from a /responses payload. */
 function parseResponsesOutput(data: any) {
   const output: any[] = Array.isArray(data?.output) ? data.output : [];
-  let text = "";
+  let text: string = typeof data?.output_text === "string" ? data.output_text : "";
   const calls: { call_id: string; name: string; arguments: string }[] = [];
   for (const item of output) {
     if (item?.type === "message") {
@@ -122,7 +122,7 @@ async function runResponses(
         model,
         instructions: SYSTEM_PROMPT,
         input,
-        tools: toolDefinitions,
+        tools: responsesTools,
         tool_choice: "auto",
         store: false,
       }),
@@ -221,7 +221,7 @@ async function runChatCompletions(
       body: JSON.stringify({
         model,
         messages: history,
-        tools: toolDefinitions,
+        tools: chatTools,
         tool_choice: "auto",
         ...(needsNoReasoning ? { reasoning_effort: "none" } : {}),
       }),
